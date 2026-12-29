@@ -45,6 +45,7 @@ Your own deny rules still apply. Some limits to know about:
 - Your diff, and any file Gemini reads, is sent to Google.
 - Hooks configured for `agy` or `gemini` are run by those CLIs and are not covered by these rules.
 - `agy` takes at most about 190 KB per request, `gemini` 1 MB. Larger changes are refused rather than cut off.
+- With commands blocked, `agy` cannot search the code. The plugin sends it a list of file names (up to 40 KB) to work from.
 - With `--write`, `agy` can also write to the system temp directory.
 - If your organization installs system-wide Gemini CLI policies, Gemini CLI ignores this plugin's rules and uses those.
 

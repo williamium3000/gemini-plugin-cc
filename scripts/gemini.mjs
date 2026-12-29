@@ -28,6 +28,7 @@ function agyUserDeny() {
 const adapters = {
   agy: {
     maxBytes: 190_000, // agy silently cuts a message off at 192,000 bytes, its own wrapper included.
+    needsFileList: true, // Without a shell it can read files but has no tool to find them.
     args: ({ model, resume, write }) => [
       "--input-format", "stream-json", "--output-format", "stream-json",
       "--mode", "accept-edits", "--disable-slash-commands",
@@ -49,13 +50,13 @@ const adapters = {
     input: (prompt) => JSON.stringify({ event: "user", message: { content: prompt } }) + "\n",
     parse(stdout) {
       const events = stdout.split("\n").filter(Boolean).map((line) => JSON.parse(line));
-      const result = events.findLast((e) => e.event === "result")?.result ?? {};
+      const result = events.findLast((e) => e.event === "result")?.result ?? { status: "unknown" };
       const denied = result.denied_actions?.map((d) => d.action).join(", ");
       // agy can report SUCCESS for a turn it cut short, so check why it ended.
       const error = result.error
         || (denied && `agy stopped at an action it could not get approved: ${denied}`)
         || (result.finished_reason && `agy ended early: ${result.finished_reason}`)
-        || (result.status !== "SUCCESS" && `agy finished with status ${result.status}`);
+        || (result.status !== "SUCCESS" && `agy did not finish (status: ${result.status})`);
       const partial = events.map((e) => e.step_update?.text_delta ?? "").join("");
       return { text: result.response || partial, session: result.conversation_id, error };
     },
@@ -99,6 +100,20 @@ function gitTry(...args) {
   } catch {
     return "";
   }
+}
+
+function fileList(root, maxBytes) {
+  const files = gitTry(root, ["ls-files", "--cached", "--others", "--exclude-standard"]);
+  if (!files) return "";
+  const lines = files.split("\n");
+  let shown = 0;
+  for (let size = 0; shown < lines.length; shown++) {
+    size += Buffer.byteLength(lines[shown]) + 1;
+    if (size > maxBytes) break;
+  }
+  const rest = lines.length - shown;
+  return `You cannot list or search directories. Files in the workspace:\n${lines.slice(0, shown).join("\n")}`
+    + `${rest ? `\n(${rest} more not shown)` : ""}\n\n`;
 }
 
 // Everything that differs from the base: commits, staged, unstaged and untracked.
@@ -182,17 +197,20 @@ async function main() {
     if (!request) throw new Error("ask needs a task on stdin.");
     prompt = request;
   }
-  const rules = `You cannot run commands${options.write ? "" : " or change files"}. Stay inside the workspace, ${root}.`;
-
-  prompt = `${rules}\n\n${prompt}`;
   const cli = pickCli();
-  const size = Buffer.byteLength(prompt);
-  if (size > adapters[cli].maxBytes) {
+  const { maxBytes, needsFileList } = adapters[cli];
+  // agy ends the whole turn when a read outside the workspace needs approval.
+  const rules = `You cannot run commands${options.write ? "" : " or change files"}. `
+    + `Read files by absolute path, only inside ${root} and not in .git: any other read ends this session.\n\n`;
+  const room = maxBytes - Buffer.byteLength(rules + prompt);
+  if (room < 0) {
     throw new Error(`The ${command === "review" ? "change" : "task"} is too large for ${cli}: `
-      + `${size} bytes, limit ${adapters[cli].maxBytes}. Nothing was sent.`);
+      + `${maxBytes - room} bytes, limit ${maxBytes}. Nothing was sent.`);
   }
+  // Leave 200 bytes for the text around the list.
+  const files = needsFileList && !options.resume && room > 200 ? fileList(root, Math.min(40_000, room - 200)) : "";
 
-  const { text: answer, session, error } = await run(cli, options, prompt, root);
+  const { text: answer, session, error } = await run(cli, options, rules + files + prompt, root);
   if (answer?.trim()) console.log(answer.trim());
   if (session) console.log(`\n[Gemini session: ${session}]`);
   if (error) {

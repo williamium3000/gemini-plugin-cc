@@ -109,7 +109,7 @@ for (const [name, options, expected] of [
   ["error status", { stdout: agyResult({ status: "ERROR", error: "unknown model" }), exit: 1 }, /unknown model/],
   ["non-zero exit", { stdout: agyResult({ response: "half" }), exit: 3 }, /code 3/],
   ["garbage output", { stdout: "boom" }, /unreadable output/],
-  ["no result event", { stdout: '{"event":"step_update","step_update":{"text_delta":"half"}}' }, /status undefined/],
+  ["no result event", { stdout: '{"event":"step_update","step_update":{"text_delta":"half"}}' }, /did not finish/],
 ]) {
   test(`agy failure is reported: ${name}`, () => {
     const result = setup({ clis: ["agy"], ...options }).run(["ask"], "task");
@@ -162,6 +162,21 @@ test("anything over the CLI's limit is refused instead of silently truncated", (
   assert.match(t.run(["review"]).stderr, /too large for agy/);
   assert.ok(!t.called());
   assert.equal(t.run(["review"], "", { GEMINI_PLUGIN_CLI: "gemini" }).status, 0);
+});
+
+test("agy gets a bounded file list, which never pushes a request over the limit", () => {
+  const t = setup();
+  for (let i = 0; i < 1000; i++) t.write(`${"n".repeat(60)}${i}.js`, "");
+  const sent = () => JSON.parse(t.call().input).message.content;
+  t.run(["ask"], "task");
+  assert.match(sent(), /n0\.js\n[^]*\(\d+ more not shown\)/);
+  assert.ok(sent().length < 41_000);
+  assert.equal(t.run(["ask"], "x".repeat(189_000)).status, 0);
+  assert.ok(sent().length <= 190_000);
+  t.run(["ask", "--resume", "s1"], "task");
+  assert.doesNotMatch(sent(), /Files in the workspace/);
+  t.run(["ask"], "task", { GEMINI_PLUGIN_CLI: "gemini" });
+  assert.doesNotMatch(t.call().input, /Files in the workspace/);
 });
 
 test("bad usage and nested runs never reach a CLI", () => {

@@ -15,7 +15,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/gemini.mjs" ask [--write] [--resume <session
 GEMINI_EOF
 ```
 
-- Gemini sees the repository but not this conversation. Keep the user's wording and add what it needs: relevant paths, errors, what was already tried.
+- Gemini sees the repository but not this conversation. Keep the user's wording and add what it needs: relevant file paths (it may be unable to search), errors, what was already tried.
 - It is read-only by default. Add `--write` only if the user asked for Gemini to change files.
 - It can never run commands. After a `--write` run, check the diff and run the tests yourself.
 - To follow up, pass `--resume` with the session id printed at the end of the earlier run.
