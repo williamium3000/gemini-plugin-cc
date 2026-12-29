@@ -3,7 +3,7 @@
 //   gemini.mjs review [--adversarial] [--base <ref>] [--model <m>]  < focus
 //   gemini.mjs ask [--write] [--resume <id>] [--model <m>]          < task
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { text } from "node:stream/consumers";
@@ -102,10 +102,26 @@ function gitTry(...args) {
   }
 }
 
+// For folders outside git. Nearest files first, and bounded so that a home directory is no problem.
+function walk(root) {
+  const files = [], dirs = [""];
+  for (let i = 0; i < dirs.length && i < 1000 && files.length < 5000; i++) {
+    let entries = [];
+    try { entries = readdirSync(join(root, dirs[i]), { withFileTypes: true }); } catch {} // Unreadable: skip.
+    for (const entry of entries) {
+      if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
+      if (entry.isDirectory()) dirs.push(join(dirs[i], entry.name));
+      else if (entry.isFile()) files.push(join(dirs[i], entry.name));
+    }
+  }
+  return files;
+}
+
 function fileList(root, maxBytes) {
-  const files = gitTry(root, ["ls-files", "--cached", "--others", "--exclude-standard"]);
-  if (!files) return "";
-  const lines = files.split("\n");
+  const lines = gitTry(root, ["rev-parse", "--git-dir"])
+    ? gitTry(root, ["ls-files", "--cached", "--others", "--exclude-standard"]).split("\n").filter(Boolean)
+    : walk(root);
+  if (!lines.length) return "";
   let shown = 0;
   for (let size = 0; shown < lines.length; shown++) {
     size += Buffer.byteLength(lines[shown]) + 1;

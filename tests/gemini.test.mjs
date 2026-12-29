@@ -175,6 +175,19 @@ test("review --adversarial changes the instructions and nothing else", () => {
   assert.equal(t.run(["ask", "--adversarial"], "task").status, 1);
 });
 
+test("outside git the file list comes from the folder, without hidden files or node_modules", () => {
+  const t = setup();
+  const cwd = join(t.dir, "plain");
+  for (const dir of ["src", ".cache", "node_modules"]) {
+    mkdirSync(join(cwd, dir), { recursive: true });
+    writeFileSync(join(cwd, dir, "x.js"), "");
+  }
+  writeFileSync(join(cwd, "top.js"), "");
+  const result = spawnSync(process.execPath, [SCRIPT, "ask"], { cwd, env: t.env, input: "task", encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(JSON.parse(t.call().input).message.content, /workspace:\ntop\.js\nsrc\/x\.js\n\ntask$/);
+});
+
 test("non-ASCII file names reach Gemini readable", () => {
   const t = setup();
   t.write("支付.js", "old\n");
