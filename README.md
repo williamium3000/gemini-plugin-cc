@@ -5,11 +5,13 @@ Use Gemini from inside Claude Code, to review your changes or take on a task.
 | Skill | What it does |
 | --- | --- |
 | `/gemini:review [--base <ref>] [--model <model>] [focus]` | Reviews uncommitted work, or everything since the branch left `<ref>`. Always read-only. |
+| `/gemini:adversarial-review [--base <ref>] [--model <model>] [focus]` | Same scope, but argues against the change: is the approach right, and how does it break? Always read-only. |
 | `/gemini:ask [--write] [--resume <session>] [--model <model>] <task>` | Answers, investigates or codes. Read-only unless you pass `--write`. |
 
 ```text
 /gemini:review
 /gemini:review --base main look for race conditions
+/gemini:adversarial-review --base main is this cache worth having?
 /gemini:ask why does the login test fail intermittently?
 /gemini:ask --write add input validation to the signup form
 ```

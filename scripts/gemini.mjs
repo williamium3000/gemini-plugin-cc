@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Runs one Gemini turn through Antigravity CLI (agy) or Gemini CLI (gemini).
-//   gemini.mjs review [--base <ref>] [--model <m>]                  < focus
+//   gemini.mjs review [--adversarial] [--base <ref>] [--model <m>]  < focus
 //   gemini.mjs ask [--write] [--resume <id>] [--model <m>]          < task
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -116,8 +116,23 @@ function fileList(root, maxBytes) {
     + `${rest ? `\n(${rest} more not shown)` : ""}\n\n`;
 }
 
+const REVIEW = `Review this code change. Report only real problems it introduces: bugs, security holes, data loss, regressions.
+Read the surrounding files to confirm each one before reporting it.
+
+List findings most severe first. For each give the severity (critical, high, medium or low), file:line, what goes wrong and when, and a fix.
+If there are none, say so. Do not pad the review with style remarks or praise.`;
+
+const ADVERSARIAL = `Challenge this code change. Assume it should not ship and look for the strongest reasons why.
+Question the approach, not only the code: is it solving the right problem, what does it assume, and is there a simpler or safer way?
+Then try to break it: bad input, partial failure, retries, concurrency, stale state, scale, permissions, upgrade and rollback.
+Read the surrounding files to confirm each point before making it, and say so when you are inferring.
+
+Start with a verdict, ship or do not ship, and the main reason. Then list your objections, most serious first.
+For each give file:line where one applies, the concrete situation in which it hurts, and what to do instead.
+A few strong objections beat many weak ones. If the change holds up, say so; do not invent problems or remark on style.`;
+
 // Everything that differs from the base: commits, staged, unstaged and untracked.
-function reviewPrompt(root, base, focus) {
+function reviewPrompt(root, { base, adversarial }, focus) {
   if (!gitTry(root, ["rev-parse", "--git-dir"])) throw new Error("review needs a git repository.");
   const from = base
     ? gitTry(root, ["merge-base", base, "HEAD"])
@@ -127,11 +142,7 @@ function reviewPrompt(root, base, focus) {
   const diff = git(root, ["diff", "--no-color", "--no-ext-diff", from]);
   const untracked = git(root, ["ls-files", "--others", "--exclude-standard", "-z"]).split("\0").filter(Boolean);
   if (!diff && !untracked.length) return null;
-  return `Review this code change. Report only real problems it introduces: bugs, security holes, data loss, regressions.
-Read the surrounding files to confirm each one before reporting it.
-
-List findings most severe first. For each give the severity (critical, high, medium or low), file:line, what goes wrong and when, and a fix.
-If there are none, say so. Do not pad the review with style remarks or praise.
+  return `${adversarial ? ADVERSARIAL : REVIEW}
 ${focus && `\nThe user wants you to focus on:\n${focus}\n`}${untracked.length ? `\nNew untracked files, not in the diff. Read them too:\n${untracked.join("\n")}\n` : ""}
 <diff>
 ${diff}</diff>`;
@@ -177,6 +188,7 @@ async function main() {
   const { values: options, positionals: [command, ...extra] } = parseArgs({
     allowPositionals: true,
     options: {
+      adversarial: { type: "boolean" },
       base: { type: "string" },
       model: { type: "string" },
       resume: { type: "string" },
@@ -184,14 +196,14 @@ async function main() {
     },
   });
   if (!["review", "ask"].includes(command) || extra.length) throw new Error("Usage: gemini.mjs review|ask [options] < text");
-  if (command === "review" && (options.write || options.resume)) throw new Error("review takes only --base and --model.");
-  if (command === "ask" && options.base) throw new Error("--base is only for review.");
+  if (command === "review" && (options.write || options.resume)) throw new Error("review takes only --adversarial, --base and --model.");
+  if (command === "ask" && (options.base || options.adversarial)) throw new Error("--base and --adversarial are only for review.");
 
   const request = process.stdin.isTTY ? "" : (await text(process.stdin)).trim();
   const root = gitTry(process.cwd(), ["rev-parse", "--show-toplevel"]) || process.cwd();
   let prompt;
   if (command === "review") {
-    prompt = reviewPrompt(root, options.base, request);
+    prompt = reviewPrompt(root, options, request);
     if (!prompt) return console.log("Nothing to review.");
   } else {
     if (!request) throw new Error("ask needs a task on stdin.");

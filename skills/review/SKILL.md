@@ -1,6 +1,6 @@
 ---
 name: review
-description: Get a read-only code review from Gemini of the current git changes or a branch. Use when the user asks for Gemini to review code.
+description: Get a read-only code review from Gemini of the current git changes or a branch. Use when the user asks for Gemini to review code. To challenge the design, use adversarial-review.
 argument-hint: "[--base <ref>] [--model <model>] [what to focus on]"
 allowed-tools: Bash(node:*)
 ---

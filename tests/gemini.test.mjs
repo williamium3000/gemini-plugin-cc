@@ -155,6 +155,26 @@ test("review --base covers the branch but not later work on the base", () => {
   assert.match(t.run(["review", "--base", "nope"]).stderr, /common ancestor/);
 });
 
+test("review --adversarial changes the instructions and nothing else", () => {
+  const t = setup();
+  t.write("a.js", "old\n");
+  t.commit();
+  t.write("a.js", "new\n");
+  const sent = (...args) => {
+    assert.equal(t.run(["review", ...args], "the cache").status, 0);
+    assert.ok(deny(t.call()).includes("write_file(*)"));
+    return JSON.parse(t.call().input).message.content;
+  };
+  const [plain, adversarial] = [sent(), sent("--adversarial")];
+  assert.match(plain, /Review this code change/);
+  assert.match(adversarial, /Challenge this code change/);
+  assert.doesNotMatch(adversarial, /Review this code change/);
+  const shared = (prompt) => prompt.slice(prompt.indexOf("The user wants you to focus on:\nthe cache"));
+  assert.match(shared(plain), /\+new/);
+  assert.equal(shared(plain), shared(adversarial));
+  assert.equal(t.run(["ask", "--adversarial"], "task").status, 1);
+});
+
 test("anything over the CLI's limit is refused instead of silently truncated", () => {
   const t = setup();
   assert.match(t.run(["ask"], "x".repeat(191_000)).stderr, /too large for agy/);
