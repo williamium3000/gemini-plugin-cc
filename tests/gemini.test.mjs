@@ -18,10 +18,11 @@ function setup({ clis = ["agy", "gemini"], stdout, exit = 0, hang = false } = {}
       ? JSON.stringify({ event: "result", result: { status: "SUCCESS", response: "ANSWER", conversation_id: "s1" } })
       : JSON.stringify({ response: "ANSWER", session_id: "s1" }));
     writeFileSync(join(bin, cli), `#!${process.execPath}
-      const input = require("fs").readFileSync(0, "utf8");
-      require("fs").writeFileSync(${JSON.stringify(join(dir, "call.json"))},
-        JSON.stringify({ cli: "${cli}", pid: process.pid, args: process.argv.slice(2), input, cwd: process.cwd() }));
-      ${hang ? "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);" : `console.log(${JSON.stringify(reply)}); process.exitCode = ${exit};`}`);
+      require("stream/consumers").text(process.stdin).then((input) => {
+        require("fs").writeFileSync(${JSON.stringify(join(dir, "call.json"))},
+          JSON.stringify({ cli: "${cli}", pid: process.pid, args: process.argv.slice(2), input, cwd: process.cwd() }));
+        ${hang ? "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);" : `console.log(${JSON.stringify(reply)}); process.exitCode = ${exit};`}
+      });`);
     chmodSync(join(bin, cli), 0o755);
   }
   const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo });
@@ -154,11 +155,13 @@ test("review --base covers the branch but not later work on the base", () => {
   assert.match(t.run(["review", "--base", "nope"]).stderr, /common ancestor/);
 });
 
-test("review refuses an oversized diff instead of truncating it", () => {
+test("anything over the CLI's limit is refused instead of silently truncated", () => {
   const t = setup();
-  t.write("big.txt", "x".repeat(1024 * 1024 + 1)); t.git("add", "-A");
-  assert.match(t.run(["review"]).stderr, /over 1 MB/);
+  assert.match(t.run(["ask"], "x".repeat(191_000)).stderr, /too large for agy/);
+  t.write("big.txt", "x".repeat(191_000)); t.git("add", "-A");
+  assert.match(t.run(["review"]).stderr, /too large for agy/);
   assert.ok(!t.called());
+  assert.equal(t.run(["review"], "", { GEMINI_PLUGIN_CLI: "gemini" }).status, 0);
 });
 
 test("bad usage and nested runs never reach a CLI", () => {
@@ -182,6 +185,8 @@ test("cancelling stops a CLI that ignores SIGTERM", async () => {
   }
   await new Promise((resolve) => setTimeout(resolve, 100));
   child.kill("SIGTERM");
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  child.kill("SIGTERM"); // Claude Code can signal more than once.
   assert.equal(await new Promise((resolve) => child.on("close", resolve)), 1);
   assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
 });

@@ -6,10 +6,10 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
+import { text } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-const MAX_DIFF_BYTES = 1024 * 1024;
 const policy = (name) => ["--admin-policy", fileURLToPath(new URL(name, import.meta.url))];
 
 // --settings replaces the user's deny list instead of extending it, so carry it over.
@@ -27,6 +27,7 @@ function agyUserDeny() {
 // Neither CLI's "plan" mode is read-only when headless; explicit deny rules are.
 const adapters = {
   agy: {
+    maxBytes: 190_000, // agy silently cuts a message off at 192,000 bytes, its own wrapper included.
     args: ({ model, resume, write }) => [
       "--input-format", "stream-json", "--output-format", "stream-json",
       "--mode", "accept-edits", "--disable-slash-commands",
@@ -60,6 +61,7 @@ const adapters = {
     },
   },
   gemini: {
+    maxBytes: 1_000_000,
     args: ({ model, resume, write }) => [
       "--output-format", "json",
       "--approval-mode", write ? "auto_edit" : "default",
@@ -110,9 +112,6 @@ function reviewPrompt(root, base, focus) {
   const diff = git(root, ["diff", "--no-color", "--no-ext-diff", from]);
   const untracked = git(root, ["ls-files", "--others", "--exclude-standard", "-z"]).split("\0").filter(Boolean);
   if (!diff && !untracked.length) return null;
-  if (Buffer.byteLength(diff) > MAX_DIFF_BYTES) {
-    throw new Error("The diff is over 1 MB. Review a smaller change, or pass a closer --base.");
-  }
   return `Review this code change. Report only real problems it introduces: bugs, security holes, data loss, regressions.
 Read the surrounding files to confirm each one before reporting it.
 
@@ -132,7 +131,7 @@ function run(cli, options, prompt, cwd) {
     });
     const kill = (signal) => { try { process.kill(-child.pid, signal); } catch {} };
     for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
-      process.once(signal, () => {
+      process.on(signal, () => {
         kill("SIGTERM");
         setTimeout(kill, 2000, "SIGKILL").unref();
       });
@@ -173,19 +172,27 @@ async function main() {
   if (command === "review" && (options.write || options.resume)) throw new Error("review takes only --base and --model.");
   if (command === "ask" && options.base) throw new Error("--base is only for review.");
 
-  const text = process.stdin.isTTY ? "" : readFileSync(0, "utf8").trim();
+  const request = process.stdin.isTTY ? "" : (await text(process.stdin)).trim();
   const root = gitTry(process.cwd(), ["rev-parse", "--show-toplevel"]) || process.cwd();
   let prompt;
   if (command === "review") {
-    prompt = reviewPrompt(root, options.base, text);
+    prompt = reviewPrompt(root, options.base, request);
     if (!prompt) return console.log("Nothing to review.");
   } else {
-    if (!text) throw new Error("ask needs a task on stdin.");
-    prompt = text;
+    if (!request) throw new Error("ask needs a task on stdin.");
+    prompt = request;
   }
   const rules = `You cannot run commands${options.write ? "" : " or change files"}. Stay inside the workspace, ${root}.`;
 
-  const { text: answer, session, error } = await run(pickCli(), options, `${rules}\n\n${prompt}`, root);
+  prompt = `${rules}\n\n${prompt}`;
+  const cli = pickCli();
+  const size = Buffer.byteLength(prompt);
+  if (size > adapters[cli].maxBytes) {
+    throw new Error(`The ${command === "review" ? "change" : "task"} is too large for ${cli}: `
+      + `${size} bytes, limit ${adapters[cli].maxBytes}. Nothing was sent.`);
+  }
+
+  const { text: answer, session, error } = await run(cli, options, prompt, root);
   if (answer?.trim()) console.log(answer.trim());
   if (session) console.log(`\n[Gemini session: ${session}]`);
   if (error) {

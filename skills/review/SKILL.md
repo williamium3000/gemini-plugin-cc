@@ -20,4 +20,5 @@ GEMINI_EOF
 - Everything that is not a flag goes in the heredoc, never on the command line.
 
 When it finishes, show Gemini's review as it is. Do not fix anything until the user says which findings to act on.
+If the change is too large, suggest a closer `--base` or reviewing in smaller commits.
 If it fails, report the error; do not substitute your own review.
