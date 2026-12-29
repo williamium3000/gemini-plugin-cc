@@ -175,6 +175,17 @@ test("review --adversarial changes the instructions and nothing else", () => {
   assert.equal(t.run(["ask", "--adversarial"], "task").status, 1);
 });
 
+test("non-ASCII file names reach Gemini readable", () => {
+  const t = setup();
+  t.write("支付.js", "old\n");
+  t.commit();
+  t.write("支付.js", "new\n");
+  t.run(["ask"], "task");
+  assert.match(JSON.parse(t.call().input).message.content, /^支付\.js$/m);
+  t.run(["review"]);
+  assert.match(JSON.parse(t.call().input).message.content, /^\+\+\+ b\/支付\.js$/m);
+});
+
 test("anything over the CLI's limit is refused instead of silently truncated", () => {
   const t = setup();
   assert.match(t.run(["ask"], "x".repeat(191_000)).stderr, /too large for agy/);

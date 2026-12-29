@@ -1,6 +1,5 @@
 {
   "name": "gemini",
-  "version": "0.1.0",
   "description": "Use Gemini from Claude Code to review code or take on a task.",
   "author": { "name": "williamium3000" },
   "repository": "https://github.com/williamium3000/gemini-plugin-cc",

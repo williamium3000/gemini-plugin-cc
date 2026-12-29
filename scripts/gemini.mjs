@@ -92,7 +92,7 @@ function pickCli() {
 }
 
 const git = (cwd, args, input = "") =>
-  execFileSync("git", args, { cwd, input, encoding: "utf8", maxBuffer: 1 << 30, stdio: ["pipe", "pipe", "pipe"] });
+  execFileSync("git", ["-c", "core.quotePath=false", ...args], { cwd, input, encoding: "utf8", maxBuffer: 1 << 30, stdio: ["pipe", "pipe", "pipe"] });
 
 function gitTry(...args) {
   try {
