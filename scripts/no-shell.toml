@@ -1,0 +1,12 @@
+# Gemini CLI policy applied to every run: no shell, no MCP. Plan mode is denied
+# too, because leaving it headlessly switches the CLI to auto-approve everything.
+[[rule]]
+toolName = ["run_shell_command", "enter_plan_mode", "exit_plan_mode"]
+decision = "deny"
+priority = 999
+
+[[rule]]
+toolName = "*"
+mcpName = "*"
+decision = "deny"
+priority = 999

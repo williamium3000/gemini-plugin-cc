@@ -1,0 +1,12 @@
+{
+  "name": "gemini-plugin-cc",
+  "description": "Gemini plugin for Claude Code.",
+  "owner": { "name": "williamium3000" },
+  "plugins": [
+    {
+      "name": "gemini",
+      "description": "Use Gemini from Claude Code to review code or take on a task.",
+      "source": "./"
+    }
+  ]
+}
